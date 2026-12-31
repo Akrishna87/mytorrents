@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Signs the APK Gradle built with My Torrents' private key. Android 9+ checks that key and the record
-# that it took over from the old public one, so installed copies update in place; Android 8 only
-# knows the old key, so that signature stays too. Before the key is made, just copies the APK.
+# that it took over from the old public one, so installed copies update in place. Before the key is made, just copies the APK.
 # Usage: sign.sh <built apk> <signed apk>
 set -euo pipefail
 if [ ! -e signing/release.p12 ]; then
