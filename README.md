@@ -6,7 +6,7 @@ gallery and music player can find it.
 
 ## Installing it
 
-1. On your Android phone, open the
+1. On your Android phone (Android 9 or newer), open the
    [latest build](https://github.com/Akrishna87/mytorrents/releases/tag/torrent-latest)
    and tap **MyTorrents.apk** to download it.
 2. Open the downloaded file and allow installing from your browser when asked,
@@ -96,8 +96,7 @@ To build locally, open this folder in Android Studio, or run
 Android takes an update only from the key that signed the installed app. `signing/sideload.keystore`
 is public, so published builds are signed with a private key, `signing/release.p12`, which is locked
 with the `RELEASE_KEY_PASSWORD` repository secret. `signing/rotation.lineage` tells phones that it took
-over from the old key, so installed copies update in place and Android 9+ then refuses the old key.
-Android 8 only knows the old one.
+over from the old key, so installed copies update in place and phones then refuse the old key.
 
 To set it up once, add the secret (at least 20 characters, and keep a copy in a password manager: without
 it no more updates can be made), then run the

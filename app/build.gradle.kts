@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.akrishna87.mytorrents"
-        minSdk = 26
+        minSdk = 28 // libtorrent4j needs functions that Android 8 doesn't have, so the app crashed on opening there.
         targetSdk = 35
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
