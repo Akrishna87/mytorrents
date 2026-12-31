@@ -16,6 +16,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.akrishna87.mytorrents.engine.Status
 import io.github.akrishna87.mytorrents.engine.Torrent
+import io.github.akrishna87.mytorrents.engine.TorrentEngine
 import io.github.akrishna87.mytorrents.engine.TorrentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,6 +47,7 @@ sealed interface PendingAdd {
 
 class TorrentsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as TorrentsApp
+    private val engineThread = Dispatchers.IO.limitedParallelism(1)
 
     val torrents: StateFlow<List<Torrent>> = app.engine.torrents
     val settings = app.settings
@@ -99,7 +101,7 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
             }
             Intent.ACTION_SEND -> {
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
                 when {
                     stream != null -> askTorrentFile(stream)
                     text != null -> {
@@ -130,7 +132,7 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val bytes = readTorrentFile(uri)
-                val name = app.ready().torrentName(bytes)
+                val name = withContext(engineThread) { app.ready().torrentName(bytes) }
                 pendingAdd = PendingAdd.File(bytes, name)
             } catch (e: IllegalArgumentException) {
                 app.say("That isn't a valid .torrent file")
@@ -160,7 +162,7 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
             try {
                 val dir = withContext(Dispatchers.IO) { app.downloadDir() }
                 val known = torrents.value.map { it.id }.toSet()
-                val id = engine.addMagnet(link, dir)
+                val id = withContext(engineThread) { engine.addMagnet(link, dir) }
                 Log.i(TorrentsApp.TAG, "added magnet $id into $dir")
                 app.say(if (id in known) "Already in your list" else "Added ${magnetName(link) ?: "the magnet link"}")
                 showAdd = false
@@ -192,7 +194,7 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
             try {
                 val dir = withContext(Dispatchers.IO) { app.downloadDir() }
                 val known = torrents.value.map { it.id }.toSet()
-                val id = engine.addTorrentFile(bytes, dir)
+                val id = withContext(engineThread) { engine.addTorrentFile(bytes, dir) }
                 app.say(if (id in known) "Already in your list" else "Added the torrent")
                 showAdd = false
                 TorrentService.start(app)
@@ -225,8 +227,22 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
             ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
             ?.takeIf { it.isNotBlank() }
 
-    fun togglePause(t: Torrent) {
-        val engine = app.engine
+    /**
+     * Runs something on the engine, in order and off the main thread: libtorrent answers only when
+     * it's free, which can take long enough while it's busy with the disk to freeze the screen.
+     */
+    private fun onEngine(action: (TorrentEngine) -> Unit) {
+        viewModelScope.launch(engineThread) {
+            try {
+                action(app.ready())
+            } catch (e: Exception) {
+                Log.w(TorrentsApp.TAG, "torrent engine call failed", e)
+                app.say("That didn't work: ${e.message}")
+            }
+        }
+    }
+
+    fun togglePause(t: Torrent) = onEngine { engine ->
         when (t.status) {
             Status.Paused, Status.Finished, Status.Error -> {
                 engine.resume(t.id)
@@ -236,15 +252,15 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun pauseAll() = app.engine.pauseAll()
+    fun pauseAll() = onEngine { it.pauseAll() }
 
-    fun resumeAll() {
-        app.engine.torrents.value.filter { it.status == Status.Paused || it.status == Status.Error }.forEach { app.engine.resume(it.id) }
+    fun resumeAll() = onEngine { engine ->
+        torrents.value.filter { it.status == Status.Paused || it.status == Status.Error }.forEach { engine.resume(it.id) }
         TorrentService.start(app)
     }
 
     fun remove(t: Torrent, deleteFiles: Boolean) {
-        app.engine.remove(t.id, deleteFiles)
+        onEngine { it.remove(t.id, deleteFiles) }
         if (screen == Screen.Details(t.id)) screen = Screen.List
         app.say(if (deleteFiles) "Removed ${t.name} and its files" else "Removed ${t.name} (files kept)")
     }
@@ -253,13 +269,14 @@ class TorrentsViewModel(application: Application) : AndroidViewModel(application
     fun files(id: String): Flow<List<TorrentFile>> = flow {
         app.ready()
         while (true) {
-            emit(app.engine.files(id))
+            // Fails if the torrent is removed at just this moment.
+            emit(runCatching { app.engine.files(id) }.getOrDefault(emptyList()))
             delay(1000)
         }
     }.flowOn(Dispatchers.IO)
 
-    fun setWanted(id: String, file: TorrentFile, wanted: Boolean) {
-        app.engine.setFileWanted(id, file.index, wanted)
+    fun setWanted(id: String, file: TorrentFile, wanted: Boolean) = onEngine { engine ->
+        engine.setFileWanted(id, file.index, wanted)
         if (wanted) TorrentService.start(app)
     }
 

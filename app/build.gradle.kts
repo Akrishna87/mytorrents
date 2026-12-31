@@ -87,4 +87,7 @@ dependencies {
     implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrent4j")
     implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent4j")
     implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$libtorrent4j")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.libtorrent4j:libtorrent4j-linux:$libtorrent4j")
 }

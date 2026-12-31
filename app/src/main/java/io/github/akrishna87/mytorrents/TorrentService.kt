@@ -26,12 +26,14 @@ class TorrentService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watcher: Job? = null
+    private var lastStartId = 0
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = torrentsApp
+        lastStartId = startId
         try {
             ServiceCompat.startForeground(
                 this,
@@ -48,7 +50,7 @@ class TorrentService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_PAUSE_ALL) scope.launch { app.ready().pauseAll() }
+        if (intent?.action == ACTION_PAUSE_ALL) scope.launch(Dispatchers.IO) { app.ready().pauseAll() }
         if (watcher == null) watcher = scope.launch { watch(app) }
         return START_STICKY
     }
@@ -63,12 +65,8 @@ class TorrentService : Service() {
             holdWakeLock(active && !waiting)
             // A torrent that was just added takes a moment to show up, so don't stop on the first idle look.
             idleLooks = if (active) 0 else idleLooks + 1
-            if (idleLooks >= 3) {
-                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                watcher = null
-                return
-            }
+            // Doesn't stop if another start is on its way: Android crashes an app whose service goes away then.
+            if (idleLooks >= 3 && stopSelfResult(lastStartId)) return
             try {
                 NotificationManagerCompat.from(this).notify(Notifications.ONGOING_ID, Notifications.ongoing(this, list, waiting))
             } catch (e: SecurityException) {

@@ -117,7 +117,8 @@ class TorrentEngine(private val stateDir: File) {
 
     val isRunning: Boolean get() = session.isRunning
 
-    fun start(settings: EngineSettings) {
+    /** With [networkAllowed] false, nothing connects until [setNetworkAllowed] says so. */
+    fun start(settings: EngineSettings, networkAllowed: Boolean = true) {
         if (session.isRunning) return
         stateDir.mkdirs()
         session.addListener(alerts)
@@ -126,6 +127,7 @@ class TorrentEngine(private val stateDir: File) {
         // FUSE file system, where memory-mapping big files is slow or fails.
         params.setPosixDiskIO()
         session.start(params)
+        setNetworkAllowed(networkAllowed)
         restore()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).apply {
             launch {
@@ -243,8 +245,11 @@ class TorrentEngine(private val stateDir: File) {
 
     /** Removes a torrent from the list; with [deleteFiles] its downloaded files are deleted too. */
     fun remove(id: String, deleteFiles: Boolean) {
-        val h = handles.remove(id)
-        File(stateDir, "$id.resume").delete()
+        // Locked so a save that is just being written can't bring the torrent back after a restart.
+        val h = synchronized(stateDir) {
+            File(stateDir, "$id.resume").delete()
+            handles.remove(id)
+        }
         if (h != null && h.isValid) {
             if (deleteFiles) session.remove(h, SessionHandle.DELETE_FILES) else session.remove(h)
         }
@@ -325,11 +330,12 @@ class TorrentEngine(private val stateDir: File) {
         }
     }
 
-    private fun writeResume(id: String, data: ByteArray) {
-        if (!handles.containsKey(id)) return // removed in the meantime
+    private fun writeResume(id: String, data: ByteArray) = synchronized(stateDir) {
+        if (!handles.containsKey(id)) return@synchronized // removed in the meantime
         val tmp = File(stateDir, "$id.resume.tmp")
         tmp.writeBytes(data)
         tmp.renameTo(File(stateDir, "$id.resume"))
+        Unit
     }
 
     @Synchronized

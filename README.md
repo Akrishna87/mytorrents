@@ -62,20 +62,19 @@ your internet address.
 
 ## Building
 
-GitHub Actions (`.github/workflows/torrent-apk.yml`) runs on every push that
-touches this folder:
+GitHub Actions (`.github/workflows/torrent-apk.yml`) runs on every push:
 
-1. **build**: `./gradlew assembleRelease`.
+1. **build**: runs the unit tests, then `./gradlew assembleRelease`.
 2. **smoke-test**: starts a small seeder on the CI machine (`ci/seed.py`, using
-   libtorrent's Python package) and installs the APK on an Android 14
-   emulator. It checks the **Add** sheet opens, that a link shared from
+   libtorrent's Python package) and installs the APK over the published one on
+   an Android 14 emulator. It checks the **Add** sheet opens, that a link shared from
    another app isn't added when you tap **Cancel**, adds one magnet link by
    sharing it to the app and another by opening it like a browser would, then checks they download into
    Download/Torrents with the right contents, that pausing and resuming work, a
    foreground service runs while downloading, a "Download finished"
    notification appears, the torrents are still there after the app is closed,
    and deleting one removes its files. Screenshots are saved with the build.
-3. **publish**: replaces the `torrent-latest` release with the new APK and the
+3. **publish** (only on `main`): replaces the `torrent-latest` release with the new APK and the
    screenshots.
 
 To build locally, open this folder in Android Studio, or run
@@ -93,5 +92,7 @@ To build locally, open this folder in Android Studio, or run
   write outside its download folder.
 
 `signing/sideload.keystore` (password `mytorrents`) is committed on purpose so
-every build installs over the last; see the music app's README for why, and
-how to use a private key instead (`SIGNING_KEYSTORE` and friends).
+every build installs over the last. The catch is that anyone can sign an "update"
+with it, so only install builds from this repository's releases. Don't just swap
+in another key: phones would refuse the update. Changing it needs APK key rotation
+(`apksigner rotate`).

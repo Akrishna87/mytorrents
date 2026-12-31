@@ -15,13 +15,15 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /** Owns the torrent engine for the whole app, plus what goes around it: settings, network, notifications. */
@@ -34,10 +36,10 @@ class TorrentsApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val started = MutableStateFlow(false)
     private val metered = MutableStateFlow(false)
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    private val _messages = Channel<String>(capacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** Things to tell the person, shown as snackbars. */
-    val messages: SharedFlow<String> = _messages
+    /** Things to tell the person, shown as snackbars. Kept until the screen is there to show them. */
+    val messages: Flow<String> = _messages.receiveAsFlow()
 
     private val _waitingForWifi = MutableStateFlow(false)
 
@@ -58,10 +60,11 @@ class TorrentsApp : Application() {
                 say(message)
             }
         }
+        watchNetwork()
         scope.launch(Dispatchers.IO) {
             try {
                 engine.seedWhenFinished = settings.seedWhenFinished.value
-                engine.start(settings.engineSettings())
+                engine.start(settings.engineSettings(), networkAllowed = !(settings.wifiOnly.value && metered.value))
                 Log.i(TAG, "torrent engine started")
                 started.value = true
             } catch (e: Throwable) {
@@ -69,7 +72,6 @@ class TorrentsApp : Application() {
                 say("Couldn't start downloading: ${e.message}")
             }
         }
-        watchNetwork()
         scope.launch {
             combine(settings.wifiOnly, metered, started) { wifiOnly, metered, started -> (wifiOnly && metered) to started }
                 .collect { (waiting, started) ->
@@ -93,7 +95,7 @@ class TorrentsApp : Application() {
 
     fun say(message: String) {
         Log.i(TAG, message)
-        _messages.tryEmit(message)
+        _messages.trySend(message)
     }
 
     /**

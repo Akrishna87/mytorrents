@@ -24,6 +24,7 @@ fun formatDuration(seconds: Long): String = when {
     seconds < 60 -> "$seconds s"
     seconds < 3600 -> "${seconds / 60} min"
     seconds < 86400 -> "${seconds / 3600} h ${seconds % 3600 / 60} min"
+    seconds < 2 * 86400 -> "1 day"
     else -> "${seconds / 86400} days"
 }
 
