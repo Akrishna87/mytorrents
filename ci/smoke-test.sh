@@ -7,13 +7,15 @@
 # downloading, a "finished" notification appears, torrents are remembered after the app is
 # closed, and deleting a torrent removes its files.
 # If the published APK is given and exists, it is installed first, so the new one is tested as an update.
-# Usage: smoke-test.sh <apk> <seeder work dir> <output dir> [published apk]
+# If one signed with only the old public key is given too, checks that it can no longer replace the new one.
+# Usage: smoke-test.sh <apk> <seeder work dir> <output dir> [published apk] [old key apk]
 set -euo pipefail
 
 APK="$1"
 SEED="$2"
 OUT="$3"
 OLD="${4:-}"
+OLD_KEY="${5:-}"
 PKG=io.github.akrishna87.mytorrents
 DIR=/sdcard/Download/Torrents
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -81,6 +83,11 @@ if [ -f "$OLD" ]; then
 else
   echo "No published build to update from"
   adb install -r "$APK"
+fi
+if [ -f "$OLD_KEY" ]; then
+  said=$(adb install -r "$OLD_KEY" 2>&1) && fail "an APK signed with the old public key still installs over this one"
+  grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE <<< "$said" || fail "the old-key APK was refused for another reason: $said"
+  echo "PASS: refuses an update signed with the old public key"
 fi
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true

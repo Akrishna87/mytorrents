@@ -20,21 +20,12 @@ android {
     }
 
     signingConfigs {
+        // The old public key. ci/sign.sh replaces it with the private one for published builds.
         create("release") {
-            // A real keystore can be supplied through CI secrets; otherwise the
-            // sideload key in signing/ is used so every build can update the last.
-            val keystore = System.getenv("SIGNING_KEYSTORE")
-            if (keystore != null && file(keystore).exists()) {
-                storeFile = file(keystore)
-                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
-            } else {
-                storeFile = rootProject.file("signing/sideload.keystore")
-                storePassword = "mytorrents"
-                keyAlias = "mytorrents"
-                keyPassword = "mytorrents"
-            }
+            storeFile = rootProject.file("signing/sideload.keystore")
+            storePassword = "mytorrents"
+            keyAlias = "mytorrents"
+            keyPassword = "mytorrents"
         }
     }
 

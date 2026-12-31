@@ -91,8 +91,15 @@ To build locally, open this folder in Android Studio, or run
 - File names inside a torrent are cleaned up by libtorrent, so a torrent can't
   write outside its download folder.
 
-`signing/sideload.keystore` (password `mytorrents`) is committed on purpose so
-every build installs over the last. The catch is that anyone can sign an "update"
-with it, so only install builds from this repository's releases. Don't just swap
-in another key: phones would refuse the update. Changing it needs APK key rotation
-(`apksigner rotate`).
+### Signing
+
+Android takes an update only from the key that signed the installed app. `signing/sideload.keystore`
+is public, so published builds are signed with a private key, `signing/release.p12`, which is locked
+with the `RELEASE_KEY_PASSWORD` repository secret. `signing/rotation.lineage` tells phones that it took
+over from the old key, so installed copies update in place and Android 9+ then refuses the old key.
+Android 8 only knows the old one.
+
+To set it up once, add the secret (at least 20 characters, and keep a copy in a password manager: without
+it no more updates can be made), then run the
+[Signing key](https://github.com/Akrishna87/mytorrents/actions/workflows/signing-key.yml) workflow. Until then,
+builds use the old key.
