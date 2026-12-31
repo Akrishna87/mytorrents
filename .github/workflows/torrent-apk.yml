@@ -2,9 +2,6 @@ name: Torrent app APK
 
 on:
   push:
-    paths:
-      - "**"
-      - ".github/workflows/torrent-apk.yml"
   workflow_dispatch:
 
 permissions:
@@ -24,10 +21,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build the APK
-        env:
-          VERSION_CODE: ${{ github.run_number }}
-        run: ./gradlew --no-daemon --stacktrace assembleRelease
+      # The builds made before the app had its own repository were numbered up to 11, and Android
+      # refuses to install a lower number over a higher one, so carry on well above those.
+      - name: Test and build the APK
+        run: VERSION_CODE=$((100 + GITHUB_RUN_NUMBER)) ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk MyTorrents.apk
       - uses: actions/upload-artifact@v4
@@ -55,6 +52,8 @@ jobs:
           for _ in $(seq 1 30); do [ -f seedwork/Smoke-Single.magnet ] && break; sleep 1; done
           cat seeder.log
           test -f seedwork/Smoke-Single.magnet
+      - name: Get the published APK, to test updating from it
+        run: curl -fsSL -o apk/published.apk "https://github.com/$GITHUB_REPOSITORY/releases/download/torrent-latest/MyTorrents.apk" || rm -f apk/published.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -69,7 +68,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
-          script: bash ci/smoke-test.sh apk/MyTorrents.apk seedwork smoke-out
+          script: bash ci/smoke-test.sh apk/MyTorrents.apk seedwork smoke-out apk/published.apk
       - name: Seeder log
         if: always()
         run: cp seeder.log smoke-out/ 2>/dev/null || true; tail -120 seeder.log || true
@@ -80,6 +79,8 @@ jobs:
           path: smoke-out
 
   publish:
+    # Only main replaces the download; other branches are just built and tested.
+    if: github.ref == 'refs/heads/main'
     needs: [build, smoke-test]
     runs-on: ubuntu-latest
     permissions:
@@ -102,5 +103,5 @@ jobs:
           gh release create torrent-latest out/MyTorrents.apk out/screens/*.png \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "My Torrents for Android (build ${{ github.run_number }})" \
+            --title "My Torrents for Android (build $((100 + GITHUB_RUN_NUMBER)))" \
             --notes "Download **MyTorrents.apk** on your Android phone, open it, and allow installing from your browser when asked. Each new build installs as an update over the last one. The PNG files are screenshots from the automatic emulator test of this build."

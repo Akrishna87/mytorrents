@@ -6,12 +6,14 @@
 # in Download/Torrents with the right contents, pausing works, a background service runs while
 # downloading, a "finished" notification appears, torrents are remembered after the app is
 # closed, and deleting a torrent removes its files.
-# Usage: smoke-test.sh <apk> <seeder work dir> <output dir>
+# If the published APK is given and exists, it is installed first, so the new one is tested as an update.
+# Usage: smoke-test.sh <apk> <seeder work dir> <output dir> [published apk]
 set -euo pipefail
 
 APK="$1"
 SEED="$2"
 OUT="$3"
+OLD="${4:-}"
 PKG=io.github.akrishna87.mytorrents
 DIR=/sdcard/Download/Torrents
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -70,7 +72,16 @@ echo "Album:  $ALBUM"
 echo "Single: $SINGLE"
 
 adb wait-for-device
-adb install -r "$APK"
+if [ -f "$OLD" ]; then
+  adb install "$OLD"
+  adb shell am start -W -n "$PKG/.MainActivity" > /dev/null
+  sleep 3
+  adb install -r "$APK" || fail "doesn't install over the published build"
+  echo "PASS: installs over the published build"
+else
+  echo "No published build to update from"
+  adb install -r "$APK"
+fi
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
